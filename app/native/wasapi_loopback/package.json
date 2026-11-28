@@ -1,0 +1,7 @@
+{
+  "name": "wasapi-loopback",
+  "version": "1.0.0",
+  "private": true,
+  "gypfile": true,
+  "main": "index.js"
+}

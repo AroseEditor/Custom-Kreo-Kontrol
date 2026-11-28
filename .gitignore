@@ -1,0 +1,7 @@
+node_modules/
+recon/profiles/capture.jsonl
+*.log
+exe/
+.claude/
+app/dist/
+app/native/*/build/
