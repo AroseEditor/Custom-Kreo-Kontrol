@@ -1,5 +1,7 @@
 # Custom Kreo Kontrol
-
+<p align="center">
+  <img src="app/renderer/icon.ico" width="96" height="96" alt="Custom Kreo Kontrol icon" />
+</p>
 ![platform](https://img.shields.io/badge/platform-Windows-0078D6?style=flat-square&logo=windows)
 ![electron](https://img.shields.io/badge/Electron-45-47848F?style=flat-square&logo=electron&logoColor=white)
 ![node](https://img.shields.io/badge/Node.js-26-339933?style=flat-square&logo=node.js&logoColor=white)
@@ -35,9 +37,7 @@ Reverse-engineered the USB HID protocol from scratch (no code copied from the or
 - Easiest: when building the installer, answer **Yes** to the "automatically install Spicetify + Spicy Lyrics + the keyboard lyrics extension" prompt (off by default). It checks Spotify is installed, installs Spicetify + its Marketplace, installs Spicy Lyrics, registers this extension, and restarts Spotify.
 - Manual: copy `spicetifyplugin/extension.js` into Spicetify's `Extensions` folder, then `spicetify config extensions extension.js` and `spicetify apply`.
 
-<p align="center">
-  <img src="app/renderer/icon.ico" width="96" height="96" alt="Custom Kreo Kontrol icon" />
-</p>
+
 
 ## Structure
 
