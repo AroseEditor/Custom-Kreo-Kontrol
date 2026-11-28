@@ -9,6 +9,7 @@ const { LightEngine } = require('./src/effects/engine');
 const { SettingsStore } = require('./src/settings');
 const { applyScancodeMap, clearScancodeMap } = require('./src/keymap-apply');
 const { hexToRgb } = require('./src/color');
+const { LyricsBridge } = require('./src/lyrics-bridge');
 
 let mainWindow = null;
 let tray = null;
@@ -17,6 +18,7 @@ let device = null;
 let lightEngine = null;
 let profile = null;
 let isQuitting = false;
+let lyricsBridge = null;
 
 function loadProfile() {
   const p = path.join(__dirname, 'profiles', 'Kreo_Hive_75.json');
@@ -96,11 +98,18 @@ app.whenReady().then(() => {
     }
   });
 
+  lyricsBridge = new LyricsBridge();
+  lyricsBridge.onWord = (text) => lightEngine.pushLyricWord(text);
+  lyricsBridge.start();
+
   app.setLoginItemSettings({ openAtLogin: !!settings.get('autorun') });
 });
 
 app.on('window-all-closed', () => {});
-app.on('before-quit', () => { isQuitting = true; });
+app.on('before-quit', () => {
+  isQuitting = true;
+  if (lyricsBridge) lyricsBridge.stop();
+});
 
 ipcMain.handle('device:status', () => {
   const connected = device ? device.isConnected() : false;
@@ -150,6 +159,9 @@ ipcMain.handle('light:listAudioEffects', () => lightEngine.listAudioEffects());
 ipcMain.handle('light:audioStatus', () => lightEngine.getAudioStatus());
 ipcMain.handle('light:listAudioDevices', () => lightEngine.listAudioDevices());
 ipcMain.handle('light:audioDebug', () => lightEngine.getAudioDebug());
+ipcMain.handle('lyrics:status', () => ({
+  connected: lyricsBridge ? lyricsBridge.isConnected() : false,
+}));
 
 ipcMain.handle('remap:apply', async (_e, pairs) => {
   await applyScancodeMap(pairs);

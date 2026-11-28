@@ -1,4 +1,4 @@
-const { hsvToRgb, lerpColor, scaleColor } = require('../color');
+const { hsvToRgb, lerpColor, scaleColor, rgbToHue } = require('../color');
 const { LED_COUNT } = require('../device');
 const { AudioCapture } = require('../audio/capture');
 
@@ -428,8 +428,72 @@ function makeCloudDrift(params, positions, state, audio) {
   };
 }
 
+function makeLyricsWord(params, positions, state) {
+  state.current = [];
+  state.fading = [];
+  state.currentElapsed = 0;
+  state.sinceRefresh = 0;
+  state.lastWordText = null;
+
+  const fadeMs = params.fadeMs ?? 700;
+  const holdGraceMs = params.holdGraceMs ?? 350;
+  const stagger = params.staggerMs ?? 60;
+  const map = params.letterToLed || {};
+
+  state.pushWord = (word) => {
+    if (word === state.lastWordText) {
+      state.sinceRefresh = 0;
+      return;
+    }
+    state.fading.push(...state.current.map((l) => ({ ...l, fadeAge: 0 })));
+    const letters = word.toUpperCase().split('').filter((ch) => /[A-Z]/.test(ch));
+    state.current = letters
+      .map((ch, i) => ({ ledIndex: map[ch], appearAt: i * stagger, huePhase: Math.random() * 360 }))
+      .filter((l) => l.ledIndex != null);
+    state.currentElapsed = 0;
+    state.sinceRefresh = 0;
+    state.lastWordText = word;
+  };
+
+  return (t, dtMs) => {
+    state.currentElapsed += dtMs;
+    state.sinceRefresh += dtMs;
+    if (state.current.length && state.sinceRefresh > holdGraceMs) {
+      state.fading.push(...state.current.map((l) => ({ ...l, fadeAge: 0 })));
+      state.current = [];
+      state.lastWordText = null;
+    }
+
+    state.fading.forEach((l) => { l.fadeAge += dtMs; });
+    state.fading = state.fading.filter((l) => l.fadeAge < fadeMs);
+
+    const out = positions.map(() => BLACK);
+    for (const l of state.current) {
+      if (state.currentElapsed < l.appearAt) continue;
+      out[l.ledIndex] = resolveColor(params, 1, l.huePhase);
+    }
+    for (const l of state.fading) {
+      const v = 1 - l.fadeAge / fadeMs;
+      out[l.ledIndex] = resolveColor(params, v, l.huePhase);
+    }
+    return out;
+  };
+}
+
+function applyIntensityReactive(colors, params, audio) {
+  const level = Math.max(0.12, getLevel(params, audio));
+  const hueShift = level * 70;
+  return colors.map((c) => {
+    if (!c || (c[0] === 0 && c[1] === 0 && c[2] === 0)) return c;
+    const hue = (rgbToHue(c) + hueShift) % 360;
+    const brightness = 0.25 + 0.75 * level;
+    return scaleColor(hsvToRgb(hue, 1, 1), brightness);
+  });
+}
+
 const EFFECT_FACTORIES = {
   off: makeOff,
+  lyricsWord: makeLyricsWord,
   static: makeStatic,
   staticPerKey: makeStaticPerKey,
   breathing: makeBreathing,
@@ -479,7 +543,9 @@ class LightEngine {
     const factory = isAudio ? AUDIO_EFFECT_FACTORIES[name] : EFFECT_FACTORIES[name];
     if (!factory) throw new Error(`unknown effect: ${name}`);
 
-    if (isAudio) {
+    const needsAudio = isAudio || !!params.intensityReactive;
+
+    if (needsAudio) {
       const wantDeviceId = params.audioDeviceId || '';
       if (!this.audio.isRunning() || this.audio.requestedDeviceId !== wantDeviceId) {
         try {
@@ -530,6 +596,12 @@ class LightEngine {
     this.setEffect(this.effectName, { ...this.effectParams, ...params });
   }
 
+  pushLyricWord(text) {
+    if (this.effectName === 'lyricsWord' && this.effectState && this.effectState.pushWord) {
+      this.effectState.pushWord(text);
+    }
+  }
+
   start(fps = 30, onFrame = null) {
     this.stop();
     this.onFrame = onFrame;
@@ -540,7 +612,10 @@ class LightEngine {
       const dtMs = now - this.lastTick;
       this.lastTick = now;
       const t = (now - this.startTime) / 1000;
-      const colors = this.tickFn(t, dtMs);
+      let colors = this.tickFn(t, dtMs);
+      if (this.effectParams.intensityReactive && this.audio.isRunning()) {
+        colors = applyIntensityReactive(colors, this.effectParams, this.audio);
+      }
       if (this.device.isConnected()) {
         try {
           this.device.setLiveFrame(colors);

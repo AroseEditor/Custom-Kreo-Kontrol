@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('kreo', {
   getAudioStatus: () => ipcRenderer.invoke('light:audioStatus'),
   listAudioDevices: () => ipcRenderer.invoke('light:listAudioDevices'),
   getAudioDebug: () => ipcRenderer.invoke('light:audioDebug'),
+  getLyricsStatus: () => ipcRenderer.invoke('lyrics:status'),
   onLightFrame: (cb) => ipcRenderer.on('light:frame', (_e, colors) => cb(colors)),
   applyRemap: (pairs) => ipcRenderer.invoke('remap:apply', pairs),
   clearRemap: () => ipcRenderer.invoke('remap:clear'),

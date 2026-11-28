@@ -551,26 +551,81 @@ async function setupLightPage(profile) {
     }
   }
 
+  let intensityReactive = settings.light.params.intensityReactive || false;
+  let intensityReactTo = settings.light.params.reactTo || 'volume';
+
+  function withIntensity(p) {
+    return { ...p, intensityReactive, reactTo: intensityReactTo, audioDeviceId: selectedAudioDeviceId };
+  }
+
   async function applyCurrentEffect() {
     if (currentEffect === 'static' || currentEffect === 'breathing') {
       setKeyboardPreview(false);
-      await window.kreo.setLightEffect(currentEffect, { colorHex: controls.querySelector('#light-color')?.value ?? '#9f00c2' });
+      await window.kreo.setLightEffect(currentEffect, withIntensity({ colorHex: controls.querySelector('#light-color')?.value ?? '#9f00c2' }));
     } else if (currentEffect === 'staticPerKey') {
       if (!multicolor) {
         setKeyboardPreview(false);
         const hex = controls.querySelector('#light-color-single')?.value ?? '#9f00c2';
-        await window.kreo.setLightEffect('static', { colorHex: hex });
+        await window.kreo.setLightEffect('static', withIntensity({ colorHex: hex }));
       } else {
         setKeyboardPreview(true);
-        await window.kreo.setLightEffect('staticPerKey', {
+        await window.kreo.setLightEffect('staticPerKey', withIntensity({
           colors: perKeyColors,
           fallbackColor: [255, 255, 255],
-        });
+        }));
       }
     } else {
       setKeyboardPreview(false);
-      await window.kreo.setLightEffect(currentEffect, {});
+      await window.kreo.setLightEffect(currentEffect, withIntensity({}));
     }
+  }
+
+  function renderIntensityControls() {
+    const wrap = document.createElement('div');
+    wrap.style.marginTop = '14px';
+    wrap.style.paddingTop = '12px';
+    wrap.style.borderTop = '1px solid rgba(255,255,255,0.08)';
+
+    const row = document.createElement('label');
+    row.className = 'switch-row';
+    row.innerHTML = '<span>React to music intensity</span>';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = intensityReactive;
+    const sw = document.createElement('span');
+    sw.className = 'switch';
+    row.appendChild(input);
+    row.appendChild(sw);
+    wrap.appendChild(row);
+
+    const reactRow = document.createElement('div');
+    reactRow.className = 'slider-row';
+    reactRow.style.display = intensityReactive ? '' : 'none';
+    const reactLabel = document.createElement('span');
+    reactLabel.textContent = 'Reacts to: ';
+    const reactSelect = document.createElement('select');
+    Object.entries(REACT_TO_LABELS).forEach(([val, label]) => {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      if (val === intensityReactTo) opt.selected = true;
+      reactSelect.appendChild(opt);
+    });
+    reactRow.appendChild(reactLabel);
+    reactRow.appendChild(reactSelect);
+    wrap.appendChild(reactRow);
+
+    input.addEventListener('change', async () => {
+      intensityReactive = input.checked;
+      reactRow.style.display = intensityReactive ? '' : 'none';
+      await applyCurrentEffect();
+    });
+    reactSelect.addEventListener('change', async () => {
+      intensityReactTo = reactSelect.value;
+      await applyCurrentEffect();
+    });
+
+    controls.appendChild(wrap);
   }
 
   function renderControls() {
@@ -586,6 +641,7 @@ async function setupLightPage(profile) {
       input.addEventListener('input', applyCurrentEffect);
       row.appendChild(input);
       controls.appendChild(row);
+      renderIntensityControls();
       return;
     }
 
@@ -635,10 +691,10 @@ async function setupLightPage(profile) {
           if (selectedKeyLed == null) return;
           perKeyColors[selectedKeyLed] = hexToRgbLocal(input.value);
           setKeyboardPreview(true);
-          await window.kreo.setLightEffect('staticPerKey', {
+          await window.kreo.setLightEffect('staticPerKey', withIntensity({
             colors: perKeyColors,
             fallbackColor: [255, 255, 255],
-          });
+          }));
         });
         row.appendChild(label);
         row.appendChild(input);
@@ -650,14 +706,18 @@ async function setupLightPage(profile) {
         clearBtn.addEventListener('click', async () => {
           perKeyColors = {};
           setKeyboardPreview(true);
-          await window.kreo.setLightEffect('staticPerKey', {
+          await window.kreo.setLightEffect('staticPerKey', withIntensity({
             colors: perKeyColors,
             fallbackColor: [255, 255, 255],
-          });
+          }));
         });
         controls.appendChild(clearBtn);
       }
+      renderIntensityControls();
+      return;
     }
+
+    renderIntensityControls();
   }
 
   function hexToRgbLocal(hex) {
@@ -760,6 +820,166 @@ async function setupMacroPage() {
   renderList();
 }
 
+async function setupLyricsPage(profile) {
+  const settings = await window.kreo.getSettings();
+  const letterToLed = {};
+  Object.values(profile.keys).forEach((k) => {
+    if (k.name && /^[A-Z]$/.test(k.name) && k.ledIndex != null) letterToLed[k.name] = k.ledIndex;
+  });
+
+  const saved = settings.light.effect === 'lyricsWord' ? settings.light.params : {};
+  const state = {
+    colorMode: saved.colorMode || 'multicolor',
+    colorHex: saved.colorHex || '#9f00c2',
+    fadeMs: saved.fadeMs ?? 700,
+    staggerMs: saved.staggerMs ?? 60,
+    intensityReactive: saved.intensityReactive || false,
+    reactTo: saved.reactTo || 'volume',
+  };
+
+  const enableToggle = document.getElementById('lyrics-enable');
+  enableToggle.checked = settings.light.effect === 'lyricsWord';
+
+  const controls = document.getElementById('lyrics-controls');
+
+  async function apply() {
+    if (!enableToggle.checked) {
+      await window.kreo.setLightEffect('off', {});
+      return;
+    }
+    await window.kreo.setLightEffect('lyricsWord', {
+      letterToLed,
+      colorMode: state.colorMode,
+      colorHex: state.colorHex,
+      fadeMs: state.fadeMs,
+      staggerMs: state.staggerMs,
+      intensityReactive: state.intensityReactive,
+      reactTo: state.reactTo,
+    });
+  }
+
+  function renderControls() {
+    controls.innerHTML = '';
+    if (!enableToggle.checked) return;
+
+    const colorModeRow = document.createElement('div');
+    colorModeRow.className = 'slider-row';
+    const colorModeLabel = document.createElement('span');
+    colorModeLabel.textContent = 'Color: ';
+    const colorModeSelect = document.createElement('select');
+    Object.entries(COLOR_MODE_LABELS).forEach(([val, label]) => {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      if (val === state.colorMode) opt.selected = true;
+      colorModeSelect.appendChild(opt);
+    });
+    colorModeRow.appendChild(colorModeLabel);
+    colorModeRow.appendChild(colorModeSelect);
+    controls.appendChild(colorModeRow);
+
+    const colorRow = document.createElement('label');
+    colorRow.textContent = 'Pick color: ';
+    colorRow.style.display = state.colorMode === 'static' ? '' : 'none';
+    const colorInput = document.createElement('input');
+    colorInput.type = 'color';
+    colorInput.value = state.colorHex;
+    colorRow.appendChild(colorInput);
+    controls.appendChild(colorRow);
+
+    const fadeRow = document.createElement('div');
+    fadeRow.className = 'slider-row';
+    const fadeLabel = document.createElement('span');
+    fadeLabel.textContent = 'Fade duration';
+    const fadeSlider = document.createElement('input');
+    fadeSlider.type = 'range';
+    fadeSlider.min = 200;
+    fadeSlider.max = 2000;
+    fadeSlider.value = state.fadeMs;
+    const fadeVal = document.createElement('b');
+    fadeVal.textContent = `${state.fadeMs} ms`;
+    fadeRow.appendChild(fadeLabel);
+    fadeRow.appendChild(fadeSlider);
+    fadeRow.appendChild(fadeVal);
+    controls.appendChild(fadeRow);
+
+    colorModeSelect.addEventListener('change', async () => {
+      state.colorMode = colorModeSelect.value;
+      colorRow.style.display = state.colorMode === 'static' ? '' : 'none';
+      await apply();
+    });
+    colorInput.addEventListener('input', async () => {
+      state.colorHex = colorInput.value;
+      await apply();
+    });
+    fadeSlider.addEventListener('input', async () => {
+      state.fadeMs = Number(fadeSlider.value);
+      fadeVal.textContent = `${state.fadeMs} ms`;
+      await apply();
+    });
+
+    const intensityWrap = document.createElement('div');
+    intensityWrap.style.marginTop = '14px';
+    intensityWrap.style.paddingTop = '12px';
+    intensityWrap.style.borderTop = '1px solid rgba(255,255,255,0.08)';
+    const intensityRow = document.createElement('label');
+    intensityRow.className = 'switch-row';
+    intensityRow.innerHTML = '<span>React to music intensity</span>';
+    const intensityInput = document.createElement('input');
+    intensityInput.type = 'checkbox';
+    intensityInput.checked = state.intensityReactive;
+    const intensitySwitch = document.createElement('span');
+    intensitySwitch.className = 'switch';
+    intensityRow.appendChild(intensityInput);
+    intensityRow.appendChild(intensitySwitch);
+    intensityWrap.appendChild(intensityRow);
+
+    const reactRow = document.createElement('div');
+    reactRow.className = 'slider-row';
+    reactRow.style.display = state.intensityReactive ? '' : 'none';
+    const reactLabel = document.createElement('span');
+    reactLabel.textContent = 'Reacts to: ';
+    const reactSelect = document.createElement('select');
+    Object.entries(REACT_TO_LABELS).forEach(([val, label]) => {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      if (val === state.reactTo) opt.selected = true;
+      reactSelect.appendChild(opt);
+    });
+    reactRow.appendChild(reactLabel);
+    reactRow.appendChild(reactSelect);
+    intensityWrap.appendChild(reactRow);
+    controls.appendChild(intensityWrap);
+
+    intensityInput.addEventListener('change', async () => {
+      state.intensityReactive = intensityInput.checked;
+      reactRow.style.display = state.intensityReactive ? '' : 'none';
+      await apply();
+    });
+    reactSelect.addEventListener('change', async () => {
+      state.reactTo = reactSelect.value;
+      await apply();
+    });
+  }
+
+  enableToggle.addEventListener('change', async () => {
+    renderControls();
+    await apply();
+  });
+
+  renderControls();
+
+  const statusEl = document.getElementById('lyrics-status');
+  setInterval(async () => {
+    const status = await window.kreo.getLyricsStatus();
+    statusEl.textContent = status.connected
+      ? 'Spicetify extension connected'
+      : 'Waiting for Spicetify extension to connect…';
+    statusEl.className = `audio-status ${status.connected ? 'ok' : 'error'}`;
+  }, 1500);
+}
+
 async function safeRun(label, fn) {
   try {
     await fn();
@@ -779,6 +999,7 @@ async function main() {
   await safeRun('light', () => setupLightPage(profile));
   await safeRun('game', () => setupGameModePage());
   await safeRun('macro', setupMacroPage);
+  await safeRun('lyrics', () => setupLyricsPage(profile));
   await safeRun('device-status', refreshDeviceStatus);
   setInterval(refreshDeviceStatus, 3000);
   initGlass();

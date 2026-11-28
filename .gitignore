@@ -5,3 +5,4 @@ exe/
 .claude/
 app/dist/
 app/native/*/build/
+lo.txt
