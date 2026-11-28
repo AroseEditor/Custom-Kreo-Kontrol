@@ -1,5 +1,13 @@
 # Custom Kreo Kontrol
 
+![platform](https://img.shields.io/badge/platform-Windows-0078D6?style=flat-square&logo=windows)
+![electron](https://img.shields.io/badge/Electron-45-47848F?style=flat-square&logo=electron&logoColor=white)
+![node](https://img.shields.io/badge/Node.js-26-339933?style=flat-square&logo=node.js&logoColor=white)
+![native](https://img.shields.io/badge/native_addon-C%2B%2B%20%2F%20N--API-00599C?style=flat-square&logo=cplusplus&logoColor=white)
+![status](https://img.shields.io/badge/status-active-success?style=flat-square)
+![author](https://img.shields.io/badge/author-ayush.ue5-9f00c2?style=flat-square)
+![license](https://img.shields.io/badge/license-private-lightgrey?style=flat-square)
+
 A from-scratch replacement for the Kreo KB Hub software, built for the Kreo Hive 75 keyboard (VID `0x258A` / PID `0x010C`, a rebadged Tecware Alloy 75).
 
 Reverse-engineered the USB HID protocol from scratch (no code copied from the original app) by capturing live HID traffic and matching it against the device's own config files, then built an original Electron app on top of it with real liquid-glass UI, all of Kreo's stock features, and several custom ones Kreo doesn't have.
@@ -27,6 +35,10 @@ Reverse-engineered the USB HID protocol from scratch (no code copied from the or
 - Easiest: when building the installer, answer **Yes** to the "automatically install Spicetify + Spicy Lyrics + the keyboard lyrics extension" prompt (off by default). It checks Spotify is installed, installs Spicetify + its Marketplace, installs Spicy Lyrics, registers this extension, and restarts Spotify.
 - Manual: copy `spicetifyplugin/extension.js` into Spicetify's `Extensions` folder, then `spicetify config extensions extension.js` and `spicetify apply`.
 
+<p align="center">
+  <img src="app/renderer/icon.ico" width="96" height="96" alt="Custom Kreo Kontrol icon" />
+</p>
+
 ## Structure
 
 ```
@@ -51,6 +63,32 @@ Audio Reactive needs the real output device you're listening through selected in
 
 If you edit `spicetifyplugin/extension.js`, copy it to `app/build/kreoLyricsBridge.js` too before building the installer (they're not symlinked).
 
+## Want a feature or preset?
+
+Open an issue describing the custom feature or light/audio preset you want — built and maintained by **ayush.ue5**.
+
 ## Author
 
 ayush.ue5
+
+---
+
+## How it works (technical)
+
+This section is the actual architecture, in code terms, for anyone extending it.
+
+**Process layout.** It's a standard three-piece Electron app: `main.js` (Node, full OS access), `preload.js` (the only bridge between the two, built with `contextBridge.exposeInMainWorld`, no `nodeIntegration` in the renderer), and `renderer/` (plain HTML/CSS/JS, no framework, no bundler — every page is a plain `<script type="module">`). All state lives in the main process; the renderer only ever asks for it over `ipcMain.handle`/`ipcRenderer.invoke` pairs, one channel per concern (`light:setEffect`, `device:status`, `lyrics:status`, etc). There's no Redux-style store — `SettingsStore` (`src/settings.js`) is a flat JSON file on disk (`app.getPath('userData')/settings.json`), read once at startup and rewritten synchronously on every change. Simple on purpose: this app has one window and one user.
+
+**Device I/O.** `src/device.js` wraps `node-hid`. The keyboard enumerates as multiple HID collections; the one that matters is the vendor-defined (`usagePage 0xFF00`) collection that answers a 520-byte feature report under report ID `0x06`. That report's layout was reverse-engineered by capturing real traffic with Frida while actually using the stock Kreo app (see `recon/`): bytes 0–7 are a fixed header (`06 08 00 00 01 00 7a 01`), and bytes 8 onward are 96 back-to-back RGB triplets, one per physical key's LED index (also reverse-engineered, from the vendor's own `KB.ini` config files bundled with the stock installer — same LED index numbering the hardware itself uses). `device.setLiveFrame(colors)` builds that exact buffer and calls `HID.sendFeatureReport`. Every visual effect in this app, audio-reactive or not, ultimately reduces to calling this one function 30 times a second with a different 96-entry array.
+
+**The light engine.** `src/effects/engine.js` is a single `LightEngine` class holding one mutable `tickFn(t, dtMs) -> colors[]` closure at a time, swapped out by `setEffect(name, params)`. Every effect — `static`, `breathing`, `colorWheel`, `raindrops`, the whole list — is just a factory function that captures `params` and returns a tick closure; there's no inheritance, no effect base class, just functions returning functions. A single `setInterval` in `start(fps)` calls the current `tickFn`, optionally runs it through `applyIntensityReactive()` (an HSV hue-shift + brightness scale keyed off live audio energy, applied generically to *any* effect's output when `params.intensityReactive` is set — it doesn't know or care what produced the colors, it just remaps them), then hands the result to `device.setLiveFrame`. `resolveColor(params, level, huePhase)` is the one shared helper almost every effect calls for its actual color math, so "static color" vs "multicolor cycling" vs "color reacts to intensity" is one `switch` in one function, not three code paths per effect.
+
+**Audio.** There is no cross-platform audio library in play — `native/wasapi_loopback` is a from-scratch N-API C++ addon (not a wrapper around something else) that opens a `IAudioClient` in loopback mode (`AUDCLNT_STREAMFLAGS_LOOPBACK`) against whatever Windows render device you pick, on its own background thread, and exposes `start()/stop()/read()/getFormat()` to JS. `src/audio/capture.js` polls `read()` on an interval and feeds raw float32 frames into `src/audio/analyzer.js`, which runs its own radix-2 FFT (`src/audio/fft.js`, hand-rolled, no `fft.js`/npm dependency) over a rolling 1024-sample window, buckets the spectrum into 16 log-spaced bands, and tracks per-band energy with simple exponential smoothing plus a hard silence gate (so "nothing playing" reads as zero, not noise amplified by its own normalization — this was a real bug caught during testing, not a hypothetical one). `getLevel(params, audio)` is the single function every audio-aware effect calls to turn "reactTo: bass/mid/treble/volume" into one 0–1 number.
+
+**Remapping.** No kernel driver, no keyboard hook. `src/keymap-apply.js` builds a Windows `Scancode Map` binary blob and writes it to `HKLM\SYSTEM\CurrentControlSet\Control\Keyboard Layout` via an elevated `reg.exe import` (spawned through PowerShell `Start-Process -Verb RunAs`). It's OS-level, takes effect after sign-out, and survives the keyboard being unplugged — deliberately chosen over anything that depends on this app staying open.
+
+**Macros.** Recorded by listening to real `keydown`/`keyup` events in the renderer while its window has focus (not a global hook), storing `{type, vk, t}` tuples with real relative timing, kept per-profile in settings.
+
+**Lyrics bridge.** `src/lyrics-bridge.js` is a `ws` `WebSocketServer` bound to `127.0.0.1` only, started alongside the app. The Spicetify extension (a separate, independently-running JS context inside Spotify's own Chromium renderer) is the only client; it never talks to the keyboard directly, only pushes `{type:'word', text}` over that socket, which `main.js` forwards into `lightEngine.pushLyricWord()`. That feeds a dedicated `lyricsWord` effect whose tick closure holds a small list of `{ledIndex, appearAt}` per letter and fades previous letters out — same `tickFn` contract as every other effect, nothing special-cased in the engine loop itself.
+
+**The installer.** `electron-builder`'s NSIS target, customized via `app/build/installer.nsh` (an `!macro customInstall` hook — electron-builder's documented extension point, not a patched template) which shows a plain `MessageBox MB_YESNO`, checks for `%APPDATA%\Spotify\Spotify.exe` before doing anything, and on yes runs a bundled PowerShell script (`app/build/setup-spicetify.ps1`) that chains Spicetify's own official install script, the Marketplace installer, a direct download of Spicy Lyrics' built `.mjs`, and `spicetify config/apply` — all through the same CLI a human would type by hand, just scripted.
