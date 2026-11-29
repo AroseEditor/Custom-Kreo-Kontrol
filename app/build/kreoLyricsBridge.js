@@ -18,16 +18,18 @@
   let posBaseWall = 0;
   let posIsPlaying = true;
 
-  function resyncPosition(realMs) {
-    const ms = realMs != null ? realMs : Spicetify.Player?.getProgress?.();
-    if (ms == null) return;
-    posBaseMs = ms;
-    posBaseWall = performance.now();
+  function resyncPosition() {
+    let raw, playing;
     try {
-      posIsPlaying = Spicetify.Player?.isPlaying?.() !== false;
+      raw = Spicetify.Player?.getProgress?.();
+      playing = Spicetify.Player?.isPlaying?.() !== false;
     } catch (e) {
-      posIsPlaying = true;
+      return;
     }
+    if (raw == null) return;
+    posBaseMs = raw;
+    posBaseWall = performance.now();
+    posIsPlaying = playing;
   }
 
   function getEstimatedMs() {
@@ -338,15 +340,24 @@
     connect();
     startDomWatch();
 
-    Spicetify.Player.addEventListener('songchange', loadLyricsForCurrentTrack);
-    Spicetify.Player.addEventListener('onprogress', (e) => resyncPosition(e?.data));
-    Spicetify.Player.addEventListener('onplaypause', () => resyncPosition());
+    try {
+      Spicetify.Player.addEventListener('songchange', loadLyricsForCurrentTrack);
+    } catch (e) {
+      log('songchange listener failed:', e.message);
+    }
 
     loadLyricsForCurrentTrack();
     resyncPosition();
 
-    setInterval(() => resyncPosition(), 250);
-    apiCheckTimer = setInterval(checkApiProgress, 20);
+    const workerCode = 'let n=0; setInterval(() => { n++; postMessage(n % 10 === 0 ? "resync" : "tick"); }, 20);';
+    const blob = new Blob([workerCode], { type: 'application/javascript' });
+    const workerUrl = URL.createObjectURL(blob);
+    const ticker = new Worker(workerUrl);
+    ticker.onmessage = (e) => {
+      if (e.data === 'resync') resyncPosition();
+      checkApiProgress();
+    };
+    apiCheckTimer = ticker;
   }
 
   const waitForSpicetify = setInterval(() => {
