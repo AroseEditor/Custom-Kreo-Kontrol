@@ -14,6 +14,28 @@
   let apiLastCheckedMs = -1;
   let apiCheckTimer = null;
 
+  let posBaseMs = null;
+  let posBaseWall = 0;
+  let posIsPlaying = true;
+
+  function resyncPosition(realMs) {
+    const ms = realMs != null ? realMs : Spicetify.Player?.getProgress?.();
+    if (ms == null) return;
+    posBaseMs = ms;
+    posBaseWall = performance.now();
+    try {
+      posIsPlaying = Spicetify.Player?.isPlaying?.() !== false;
+    } catch (e) {
+      posIsPlaying = true;
+    }
+  }
+
+  function getEstimatedMs() {
+    if (posBaseMs == null) return null;
+    if (!posIsPlaying) return posBaseMs;
+    return posBaseMs + (performance.now() - posBaseWall);
+  }
+
   function log(...args) {
     console.log('[kreo-lyrics-bridge]', ...args);
   }
@@ -281,9 +303,8 @@
       }
       apiWords = words;
       apiActive = true;
+      resyncPosition();
       log('loaded', words.length, 'timed words from Spicy Lyrics API for', uri);
-      log('current playback position ms:', Spicetify.Player?.getProgress?.());
-      log('first 15 words (text @ startMs-endMs):', words.slice(0, 15).map((w) => `${w.text}@${Math.round(w.startMs)}-${Math.round(w.endMs)}`).join(' | '));
     } catch (e) {
       log('Spicy Lyrics API fetch failed, using DOM fallback:', e.message);
     }
@@ -291,7 +312,7 @@
 
   function checkApiProgress() {
     if (!apiActive || !apiWords) return;
-    const ms = Spicetify.Player?.getProgress?.();
+    const ms = getEstimatedMs();
     if (ms == null) return;
     if (ms + 100 < apiLastCheckedMs) apiLastFiredIndex = -1;
     apiLastCheckedMs = ms;
@@ -318,9 +339,14 @@
     startDomWatch();
 
     Spicetify.Player.addEventListener('songchange', loadLyricsForCurrentTrack);
-    loadLyricsForCurrentTrack();
+    Spicetify.Player.addEventListener('onprogress', (e) => resyncPosition(e?.data));
+    Spicetify.Player.addEventListener('onplaypause', () => resyncPosition());
 
-    apiCheckTimer = setInterval(checkApiProgress, 35);
+    loadLyricsForCurrentTrack();
+    resyncPosition();
+
+    setInterval(() => resyncPosition(), 250);
+    apiCheckTimer = setInterval(checkApiProgress, 20);
   }
 
   const waitForSpicetify = setInterval(() => {

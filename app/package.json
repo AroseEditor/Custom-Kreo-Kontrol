@@ -1,7 +1,7 @@
 {
   "name": "custom-kreo-kontrol",
   "productName": "Custom Kreo Kontrol",
-  "version": "1.1.0",
+  "version": "1.1.5",
   "description": "Custom control app for the Kreo Hive keyboard",
   "author": "ayush.ue5",
   "main": "main.js",
