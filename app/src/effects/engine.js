@@ -106,8 +106,7 @@ function makeRaindrops(params, positions, state) {
     state.drops = state.drops.filter((d) => d.age < fadeMs);
     const out = positions.map(() => BLACK);
     for (const d of state.drops) {
-      const k = 1 - d.age / fadeMs;
-      out[d.idx] = scaleColor(d.color, k);
+      out[d.idx] = scaleColor(d.color, fadeLevel(d.age, fadeMs, false));
     }
     return out;
   };
@@ -219,11 +218,16 @@ function detectTransient(state, level, dtMs) {
   return fired;
 }
 
-function resolveColor(params, level, huePhase) {
+function resolveColor(params, level, huePhase, t) {
   const mode = params.colorMode || (params.multicolor ? 'multicolor' : 'static');
   const brightness = 0.04 + 0.96 * level;
   if (mode === 'reactiveHue') {
     const hue = 230 - 230 * level;
+    return hsvToRgb(hue, 1, brightness);
+  }
+  if (mode === 'rainbow') {
+    const speed = params.rainbowSpeed ?? 90;
+    const hue = (((t ?? 0) * speed + (huePhase || 0)) % 360 + 360) % 360;
     return hsvToRgb(hue, 1, brightness);
   }
   if (mode === 'multicolor') {
@@ -231,6 +235,12 @@ function resolveColor(params, level, huePhase) {
   }
   const color = params.color || [159, 0, 194];
   return scaleColor(color, brightness);
+}
+
+function fadeLevel(age, fadeMs, direct) {
+  const tt = Math.max(0, Math.min(1, age / fadeMs));
+  if (direct) return 1 - tt;
+  return (Math.cos(tt * Math.PI) + 1) / 2;
 }
 
 function makeAudioDance(params, positions, state, audio) {
@@ -286,7 +296,7 @@ function makePearlRain(params, positions, state, audio) {
     state.sparks = state.sparks.filter((s) => s.age < fadeMs);
     const out = positions.map(() => BLACK);
     for (const s of state.sparks) {
-      out[s.idx] = resolveColor(params, 1 - s.age / fadeMs, s.huePhase);
+      out[s.idx] = resolveColor(params, fadeLevel(s.age, fadeMs, false), s.huePhase, t);
     }
     return out;
   };
@@ -446,7 +456,7 @@ function makeLyricsWord(params, positions, state) {
       return;
     }
     state.fading.push(...state.current.map((l) => ({ ...l, fadeAge: 0 })));
-    const letters = word.toUpperCase().split('').filter((ch) => /[A-Z]/.test(ch));
+    const letters = word.toUpperCase().split('').filter((ch) => map[ch] != null);
     state.current = letters
       .map((ch, i) => ({ ledIndex: map[ch], appearAt: i * stagger, huePhase: Math.random() * 360 }))
       .filter((l) => l.ledIndex != null);
@@ -470,11 +480,180 @@ function makeLyricsWord(params, positions, state) {
     const out = positions.map(() => BLACK);
     for (const l of state.current) {
       if (state.currentElapsed < l.appearAt) continue;
-      out[l.ledIndex] = resolveColor(params, 1, l.huePhase);
+      out[l.ledIndex] = resolveColor(params, 1, l.huePhase, t);
     }
     for (const l of state.fading) {
-      const v = 1 - l.fadeAge / fadeMs;
-      out[l.ledIndex] = resolveColor(params, v, l.huePhase);
+      const v = fadeLevel(l.fadeAge, fadeMs, params.directFade);
+      out[l.ledIndex] = resolveColor(params, v, l.huePhase, t);
+    }
+    return out;
+  };
+}
+
+function makeKeyTrail(params, positions, state) {
+  state.active = [];
+  const fadeMs = params.fadeMs ?? 1200;
+  const vkToLed = params.vkToLed || {};
+
+  state.pushKey = (vk) => {
+    const ledIndex = vkToLed[vk];
+    if (ledIndex == null) return;
+    const existing = state.active.find((a) => a.ledIndex === ledIndex);
+    if (existing) {
+      existing.age = 0;
+      return;
+    }
+    state.active.push({ ledIndex, age: 0, huePhase: Math.random() * 360 });
+  };
+
+  return (t, dtMs) => {
+    state.active.forEach((a) => { a.age += dtMs; });
+    state.active = state.active.filter((a) => a.age < fadeMs);
+    const out = positions.map(() => BLACK);
+    for (const a of state.active) {
+      out[a.ledIndex] = resolveColor(params, fadeLevel(a.age, fadeMs, params.directFade), a.huePhase, t);
+    }
+    return out;
+  };
+}
+
+function makeKeyRipple(params, positions, state) {
+  state.waves = [];
+  const fadeMs = params.fadeMs ?? 900;
+  const vkToLed = params.vkToLed || {};
+
+  state.pushKey = (vk) => {
+    const ledIndex = vkToLed[vk];
+    const p = ledIndex != null ? positions[ledIndex] : null;
+    if (!p) return;
+    state.waves.push({ cx: p.nx, cy: p.ny, age: 0, huePhase: Math.random() * 360 });
+  };
+
+  return (t, dtMs) => {
+    state.waves.forEach((w) => { w.age += dtMs; });
+    state.waves = state.waves.filter((w) => w.age < fadeMs);
+    return positions.map((p) => {
+      if (!p) return BLACK;
+      let best = 0;
+      let bestHue = 0;
+      for (const w of state.waves) {
+        const radius = (w.age / fadeMs) * 1.3;
+        const dx = p.nx - w.cx;
+        const dy = p.ny - w.cy;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const ringDist = Math.abs(dist - radius);
+        const envelope = fadeLevel(w.age, fadeMs, params.directFade);
+        const v = Math.max(0, 1 - ringDist * 5) * envelope;
+        if (v > best) {
+          best = v;
+          bestHue = w.huePhase;
+        }
+      }
+      if (best <= 0) return BLACK;
+      return resolveColor(params, best, bestHue, t);
+    });
+  };
+}
+
+function makeKeyRow(params, positions, state) {
+  state.waves = [];
+  const fadeMs = params.fadeMs ?? 900;
+  const spreadSpeed = params.spreadSpeed ?? 3;
+  const vkToLed = params.vkToLed || {};
+  const rowOf = params.rowOf || {};
+  const maxAge = fadeMs + (1 / spreadSpeed) * 1000;
+
+  state.pushKey = (vk) => {
+    const ledIndex = vkToLed[vk];
+    if (ledIndex == null) return;
+    const row = rowOf[ledIndex];
+    const p = positions[ledIndex];
+    if (row == null || !p) return;
+    const existing = state.waves.find((w) => w.row === row);
+    if (existing) {
+      existing.age = 0;
+      existing.originNx = p.nx;
+      return;
+    }
+    state.waves.push({ row, originNx: p.nx, age: 0, huePhase: Math.random() * 360 });
+  };
+
+  return (t, dtMs) => {
+    state.waves.forEach((w) => { w.age += dtMs; });
+    state.waves = state.waves.filter((w) => w.age < maxAge);
+    const out = positions.map(() => BLACK);
+    positions.forEach((p, i) => {
+      if (!p) return;
+      const row = rowOf[i];
+      const wave = state.waves.find((w) => w.row === row);
+      if (!wave) return;
+      const dist = Math.abs(p.nx - wave.originNx);
+      const arriveMs = (dist / spreadSpeed) * 1000;
+      const localAge = wave.age - arriveMs;
+      if (localAge < 0) return;
+      const level = fadeLevel(localAge, fadeMs, params.directFade);
+      if (level <= 0) return;
+      out[i] = resolveColor(params, level, wave.huePhase, t);
+    });
+    return out;
+  };
+}
+
+function makeDiagonalSlash(params, positions) {
+  const speed = params.speed ?? 0.8;
+  const width = params.width ?? 0.18;
+  return (t) => {
+    const band = ((t * speed) % 1.6) - 0.3;
+    return positions.map((p) => {
+      if (!p) return BLACK;
+      const d = (p.nx + p.ny) / 2;
+      const dist = Math.abs(d - band);
+      const v = Math.max(0, 1 - dist / width);
+      if (v <= 0) return BLACK;
+      return resolveColor(params, v, t * 60, t);
+    });
+  };
+}
+
+function makeGameName(params, positions, state) {
+  state.current = [];
+  state.fading = [];
+  state.currentElapsed = 0;
+  state.lastWordText = null;
+
+  const fadeMs = params.fadeMs ?? 600;
+  const stagger = params.staggerMs ?? 40;
+  const map = params.letterToLed || {};
+
+  state.pushWord = (word) => {
+    if (word === state.lastWordText) return;
+    state.fading.push(...state.current.map((l) => ({ ...l, fadeAge: 0 })));
+    if (!word) {
+      state.current = [];
+      state.lastWordText = null;
+      return;
+    }
+    const letters = word.toUpperCase().split('').filter((ch) => map[ch] != null);
+    state.current = letters
+      .map((ch, i) => ({ ledIndex: map[ch], appearAt: i * stagger, huePhase: Math.random() * 360 }))
+      .filter((l) => l.ledIndex != null);
+    state.currentElapsed = 0;
+    state.lastWordText = word;
+  };
+
+  return (t, dtMs) => {
+    state.currentElapsed += dtMs;
+    state.fading.forEach((l) => { l.fadeAge += dtMs; });
+    state.fading = state.fading.filter((l) => l.fadeAge < fadeMs);
+
+    const out = positions.map(() => BLACK);
+    for (const l of state.current) {
+      if (state.currentElapsed < l.appearAt) continue;
+      out[l.ledIndex] = resolveColor(params, 1, l.huePhase, t);
+    }
+    for (const l of state.fading) {
+      const v = fadeLevel(l.fadeAge, fadeMs, params.directFade);
+      out[l.ledIndex] = resolveColor(params, v, l.huePhase, t);
     }
     return out;
   };
@@ -507,7 +686,14 @@ const EFFECT_FACTORIES = {
   retroSnake: makeRetroSnake,
   neonStream: makeNeonStream,
   blossom: makeBlossom,
+  keyTrail: makeKeyTrail,
+  keyRipple: makeKeyRipple,
+  keyRow: makeKeyRow,
+  diagonalSlash: makeDiagonalSlash,
+  gameName: makeGameName,
 };
+
+const KEY_TRIGGERED_EFFECTS = new Set(['keyTrail', 'keyRipple', 'keyRow']);
 
 const AUDIO_EFFECT_FACTORIES = {
   audioDance: makeAudioDance,
@@ -599,6 +785,18 @@ class LightEngine {
   pushLyricWord(text) {
     if (this.effectName === 'lyricsWord' && this.effectState && this.effectState.pushWord) {
       this.effectState.pushWord(text);
+    }
+  }
+
+  pushGameWord(text) {
+    if (this.effectName === 'gameName' && this.effectState && this.effectState.pushWord) {
+      this.effectState.pushWord(text);
+    }
+  }
+
+  pushKeyDown(vk) {
+    if (KEY_TRIGGERED_EFFECTS.has(this.effectName) && this.effectState && this.effectState.pushKey) {
+      this.effectState.pushKey(vk);
     }
   }
 

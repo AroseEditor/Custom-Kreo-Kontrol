@@ -241,7 +241,8 @@ const REACT_TO_LABELS = {
 
 const COLOR_MODE_LABELS = {
   static: 'Static color',
-  multicolor: 'Multicolor (cycling)',
+  multicolor: 'Random (multicolor)',
+  rainbow: 'Rainbow (cycling)',
   reactiveHue: 'Reacts with intensity',
 };
 
@@ -277,7 +278,76 @@ const EFFECT_LABELS = {
   retroSnake: 'Retro Snake',
   neonStream: 'Neon Stream',
   blossom: 'Blossom',
+  keyTrail: 'Key Trail',
+  keyRipple: 'Key Ripple',
+  keyRow: 'Key Row',
+  diagonalSlash: 'Diagonal Slash',
+  gameName: 'Current Game Name',
 };
+
+const FADE_EFFECTS = new Set(['keyTrail', 'keyRipple', 'keyRow']);
+const SPEED_CONFIG = {
+  colorCycle: { min: 5, max: 150, step: 1, default: 40 },
+  colorWheel: { min: 2, max: 60, step: 1, default: 15 },
+  sinewave: { min: 0.2, max: 8, step: 0.1, default: 2 },
+  colorWindmill: { min: 10, max: 200, step: 1, default: 60 },
+  colorWaterfall: { min: 0.1, max: 2, step: 0.05, default: 0.6 },
+  diagonalSlash: { min: 0.1, max: 3, step: 0.05, default: 0.8 },
+  retroSnake: { min: 1, max: 30, step: 1, default: 6 },
+  neonStream: { min: 0.1, max: 3, step: 0.05, default: 0.8 },
+  blossom: { min: 0.05, max: 3, step: 0.05, default: 0.5 },
+};
+const BREATHING_SPEED_CONFIG = { min: 0.1, max: 5, step: 0.1, default: 1.2 };
+const SPAWN_CONFIG = {
+  raindrops: { min: 0.02, max: 0.4, step: 0.01, default: 0.08 },
+  twinklingStars: { min: 0.02, max: 0.5, step: 0.01, default: 0.12 },
+};
+
+function appendColorModeRow(container, defaultVal, onChange) {
+  const row = document.createElement('div');
+  row.className = 'slider-row';
+  const label = document.createElement('span');
+  label.textContent = 'Color: ';
+  const select = document.createElement('select');
+  select.id = 'light-colormode';
+  Object.entries(COLOR_MODE_LABELS).forEach(([val, text]) => {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = text;
+    if (val === defaultVal) opt.selected = true;
+    select.appendChild(opt);
+  });
+  row.appendChild(label);
+  row.appendChild(select);
+  container.appendChild(row);
+  select.addEventListener('change', onChange);
+  return select;
+}
+
+function appendSpeedRow(container, labelText, cfg, onChange) {
+  const row = document.createElement('div');
+  row.className = 'slider-row';
+  const label = document.createElement('span');
+  label.textContent = labelText;
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.id = 'light-speed';
+  slider.min = cfg.min;
+  slider.max = cfg.max;
+  slider.step = cfg.step ?? 1;
+  slider.value = cfg.default;
+  const val = document.createElement('b');
+  val.textContent = `${slider.value}`;
+  slider.addEventListener('input', async () => {
+    val.textContent = `${slider.value}`;
+    await onChange();
+  });
+  row.appendChild(label);
+  row.appendChild(slider);
+  row.appendChild(val);
+  container.appendChild(row);
+  return slider;
+}
 
 function rgbToHex([r, g, b]) {
   return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
@@ -561,7 +631,11 @@ async function setupLightPage(profile) {
   async function applyCurrentEffect() {
     if (currentEffect === 'static' || currentEffect === 'breathing') {
       setKeyboardPreview(false);
-      await window.kreo.setLightEffect(currentEffect, withIntensity({ colorHex: controls.querySelector('#light-color')?.value ?? '#9f00c2' }));
+      const extra = { colorHex: controls.querySelector('#light-color')?.value ?? '#9f00c2' };
+      if (currentEffect === 'breathing') {
+        extra.speed = Number(controls.querySelector('#light-speed')?.value ?? BREATHING_SPEED_CONFIG.default);
+      }
+      await window.kreo.setLightEffect(currentEffect, withIntensity(extra));
     } else if (currentEffect === 'staticPerKey') {
       if (!multicolor) {
         setKeyboardPreview(false);
@@ -574,6 +648,33 @@ async function setupLightPage(profile) {
           fallbackColor: [255, 255, 255],
         }));
       }
+    } else if (FADE_EFFECTS.has(currentEffect)) {
+      setKeyboardPreview(false);
+      const extra = {
+        colorHex: controls.querySelector('#light-color')?.value ?? '#9f00c2',
+        colorMode: controls.querySelector('#light-colormode')?.value ?? 'static',
+        fadeMs: Number(controls.querySelector('#light-fade')?.value ?? 900),
+        directFade: !!controls.querySelector('#light-direct-fade')?.checked,
+      };
+      if (currentEffect === 'keyRow') {
+        extra.spreadSpeed = Number(controls.querySelector('#light-speed')?.value ?? 3);
+      }
+      await window.kreo.setLightEffect(currentEffect, withIntensity(extra));
+    } else if (SPEED_CONFIG[currentEffect]) {
+      setKeyboardPreview(false);
+      const extra = {
+        speed: Number(controls.querySelector('#light-speed')?.value ?? SPEED_CONFIG[currentEffect].default),
+      };
+      if (currentEffect === 'diagonalSlash') {
+        extra.colorHex = controls.querySelector('#light-color')?.value ?? '#9f00c2';
+        extra.colorMode = controls.querySelector('#light-colormode')?.value ?? 'rainbow';
+      }
+      await window.kreo.setLightEffect(currentEffect, withIntensity(extra));
+    } else if (SPAWN_CONFIG[currentEffect]) {
+      setKeyboardPreview(false);
+      await window.kreo.setLightEffect(currentEffect, withIntensity({
+        spawnChance: Number(controls.querySelector('#light-speed')?.value ?? SPAWN_CONFIG[currentEffect].default),
+      }));
     } else {
       setKeyboardPreview(false);
       await window.kreo.setLightEffect(currentEffect, withIntensity({}));
@@ -641,6 +742,9 @@ async function setupLightPage(profile) {
       input.addEventListener('input', applyCurrentEffect);
       row.appendChild(input);
       controls.appendChild(row);
+      if (currentEffect === 'breathing') {
+        appendSpeedRow(controls, 'Speed', BREATHING_SPEED_CONFIG, applyCurrentEffect);
+      }
       renderIntensityControls();
       return;
     }
@@ -713,6 +817,114 @@ async function setupLightPage(profile) {
         });
         controls.appendChild(clearBtn);
       }
+      renderIntensityControls();
+      return;
+    }
+
+    if (FADE_EFFECTS.has(currentEffect)) {
+      const colorRow = document.createElement('label');
+      colorRow.textContent = 'Color: ';
+      const colorInput = document.createElement('input');
+      colorInput.type = 'color';
+      colorInput.id = 'light-color';
+      colorInput.value = '#9f00c2';
+      colorInput.addEventListener('input', applyCurrentEffect);
+      colorRow.appendChild(colorInput);
+      controls.appendChild(colorRow);
+
+      const modeSelect = appendColorModeRow(controls, 'static', applyCurrentEffect);
+      colorRow.style.display = modeSelect.value === 'static' ? '' : 'none';
+      modeSelect.addEventListener('change', () => {
+        colorRow.style.display = modeSelect.value === 'static' ? '' : 'none';
+      });
+
+      const fadeRow = document.createElement('div');
+      fadeRow.className = 'slider-row';
+      const fadeLabel = document.createElement('span');
+      fadeLabel.textContent = 'Fade duration';
+      const fadeSlider = document.createElement('input');
+      fadeSlider.type = 'range';
+      fadeSlider.id = 'light-fade';
+      fadeSlider.min = 200;
+      fadeSlider.max = 2500;
+      fadeSlider.value = 900;
+      const fadeVal = document.createElement('b');
+      fadeVal.textContent = `${fadeSlider.value} ms`;
+      fadeSlider.addEventListener('input', async () => {
+        fadeVal.textContent = `${fadeSlider.value} ms`;
+        await applyCurrentEffect();
+      });
+      fadeRow.appendChild(fadeLabel);
+      fadeRow.appendChild(fadeSlider);
+      fadeRow.appendChild(fadeVal);
+      controls.appendChild(fadeRow);
+
+      if (currentEffect === 'keyRow') {
+        appendSpeedRow(controls, 'Spread speed', { min: 0.5, max: 10, step: 0.5, default: 3 }, applyCurrentEffect);
+      }
+
+      const directRow = document.createElement('label');
+      directRow.className = 'switch-row';
+      directRow.innerHTML = '<span>Direct fade (instant cut instead of smooth opacity fade)</span>';
+      const directInput = document.createElement('input');
+      directInput.type = 'checkbox';
+      directInput.id = 'light-direct-fade';
+      directInput.checked = false;
+      const directSwitch = document.createElement('span');
+      directSwitch.className = 'switch';
+      directRow.appendChild(directInput);
+      directRow.appendChild(directSwitch);
+      directInput.addEventListener('change', applyCurrentEffect);
+      controls.appendChild(directRow);
+
+      const hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = currentEffect === 'keyTrail'
+        ? 'Press any key — it leaves color behind at that key, fading out over the duration above.'
+        : currentEffect === 'keyRipple'
+          ? 'Press any key — a circular wave spreads out from it across the keyboard.'
+          : 'Press any key — the whole row lights up key by key, spreading out from where you pressed.';
+      controls.appendChild(hint);
+
+      renderIntensityControls();
+      return;
+    }
+
+    if (SPEED_CONFIG[currentEffect]) {
+      const cfg = SPEED_CONFIG[currentEffect];
+      if (currentEffect === 'diagonalSlash') {
+        const colorRow = document.createElement('label');
+        colorRow.textContent = 'Color: ';
+        const colorInput = document.createElement('input');
+        colorInput.type = 'color';
+        colorInput.id = 'light-color';
+        colorInput.value = '#9f00c2';
+        colorInput.addEventListener('input', applyCurrentEffect);
+        colorRow.appendChild(colorInput);
+        controls.appendChild(colorRow);
+
+        const modeSelect = appendColorModeRow(controls, 'rainbow', applyCurrentEffect);
+        colorRow.style.display = modeSelect.value === 'static' ? '' : 'none';
+        modeSelect.addEventListener('change', () => {
+          colorRow.style.display = modeSelect.value === 'static' ? '' : 'none';
+        });
+      }
+      appendSpeedRow(controls, 'Speed', cfg, applyCurrentEffect);
+      renderIntensityControls();
+      return;
+    }
+
+    if (SPAWN_CONFIG[currentEffect]) {
+      appendSpeedRow(controls, 'Spawn rate', SPAWN_CONFIG[currentEffect], applyCurrentEffect);
+      renderIntensityControls();
+      return;
+    }
+
+    if (currentEffect === 'gameName') {
+      const hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = 'Automatically lights up the name of a supported game while it is running (Valorant, CS2, CSGO, Apex, Fortnite, League, Dota 2, Rainbow Six, PUBG, Overwatch, Destiny 2, Elden Ring, GTA 5).';
+      controls.appendChild(hint);
       renderIntensityControls();
       return;
     }
@@ -833,6 +1045,7 @@ async function setupLyricsPage(profile) {
     colorHex: saved.colorHex || '#9f00c2',
     fadeMs: saved.fadeMs ?? 700,
     staggerMs: saved.staggerMs ?? 60,
+    directFade: saved.directFade || false,
     intensityReactive: saved.intensityReactive || false,
     reactTo: saved.reactTo || 'volume',
   };
@@ -853,6 +1066,7 @@ async function setupLyricsPage(profile) {
       colorHex: state.colorHex,
       fadeMs: state.fadeMs,
       staggerMs: state.staggerMs,
+      directFade: state.directFade,
       intensityReactive: state.intensityReactive,
       reactTo: state.reactTo,
     });
@@ -915,6 +1129,22 @@ async function setupLyricsPage(profile) {
     fadeSlider.addEventListener('input', async () => {
       state.fadeMs = Number(fadeSlider.value);
       fadeVal.textContent = `${state.fadeMs} ms`;
+      await apply();
+    });
+
+    const directRow = document.createElement('label');
+    directRow.className = 'switch-row';
+    directRow.innerHTML = '<span>Direct fade (instant cut instead of smooth opacity fade)</span>';
+    const directInput = document.createElement('input');
+    directInput.type = 'checkbox';
+    directInput.checked = state.directFade;
+    const directSwitch = document.createElement('span');
+    directSwitch.className = 'switch';
+    directRow.appendChild(directInput);
+    directRow.appendChild(directSwitch);
+    controls.appendChild(directRow);
+    directInput.addEventListener('change', async () => {
+      state.directFade = directInput.checked;
       await apply();
     });
 
