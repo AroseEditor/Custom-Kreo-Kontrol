@@ -7,34 +7,8 @@
   let lastWord = null;
   let domObserver = null;
   let pollInterval = null;
-
-  let apiWords = null;
   let apiActive = false;
-  let apiLastFiredIndex = -1;
-  let apiLastCheckedMs = -1;
-  let apiCheckTimer = null;
-
-  let posBaseMs = null;
-  let posBaseWall = 0;
-  let posIsPlaying = true;
-
-  function resyncPosition(realMs) {
-    const ms = realMs != null ? realMs : Spicetify.Player?.getProgress?.();
-    if (ms == null) return;
-    posBaseMs = ms;
-    posBaseWall = performance.now();
-    try {
-      posIsPlaying = Spicetify.Player?.isPlaying?.() !== false;
-    } catch (e) {
-      posIsPlaying = true;
-    }
-  }
-
-  function getEstimatedMs() {
-    if (posBaseMs == null) return null;
-    if (!posIsPlaying) return posBaseMs;
-    return posBaseMs + (performance.now() - posBaseWall);
-  }
+  let positionTicker = null;
 
   function log(...args) {
     console.log('[kreo-lyrics-bridge]', ...args);
@@ -63,10 +37,31 @@
     }, 2000);
   }
 
-  function sendWord(text) {
+  function send(payload) {
     if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: 'word', text }));
+      socket.send(JSON.stringify(payload));
     }
+  }
+
+  function sendWord(text) {
+    send({ type: 'word', text });
+  }
+
+  function sendLyrics(words) {
+    send({ type: 'lyrics', words });
+  }
+
+  function sendPosition() {
+    let ms;
+    let playing;
+    try {
+      ms = Spicetify.Player?.getProgress?.();
+      playing = Spicetify.Player?.isPlaying?.() !== false;
+    } catch (e) {
+      return;
+    }
+    if (ms == null) return;
+    send({ type: 'position', ms, playing });
   }
 
   function gradientPosition(el) {
@@ -121,13 +116,11 @@
     }
 
     if (!rawText) return;
-    const text = rawText.replace(/[^A-Za-z]/g, '');
-    if (!text) return;
-    if (text.toUpperCase() !== lastWord) {
-      lastWord = text.toUpperCase();
-      log('word (dom):', text);
+    if (rawText.toUpperCase() !== lastWord) {
+      lastWord = rawText.toUpperCase();
+      log('word (dom):', rawText);
     }
-    sendWord(text);
+    sendWord(rawText);
   }
 
   function startDomWatch() {
@@ -286,10 +279,7 @@
   }
 
   async function loadLyricsForCurrentTrack() {
-    apiWords = null;
     apiActive = false;
-    apiLastFiredIndex = -1;
-    apiLastCheckedMs = -1;
     lastWord = null;
 
     const uri = Spicetify.Player?.data?.item?.uri;
@@ -301,36 +291,12 @@
         log('no word-level lyrics from Spicy Lyrics API for', uri, '- using DOM fallback');
         return;
       }
-      apiWords = words;
       apiActive = true;
-      resyncPosition();
+      sendLyrics(words);
+      sendPosition();
       log('loaded', words.length, 'timed words from Spicy Lyrics API for', uri);
     } catch (e) {
       log('Spicy Lyrics API fetch failed, using DOM fallback:', e.message);
-    }
-  }
-
-  function checkApiProgress() {
-    if (!apiActive || !apiWords) return;
-    const ms = getEstimatedMs();
-    if (ms == null) return;
-    if (ms + 100 < apiLastCheckedMs) apiLastFiredIndex = -1;
-    apiLastCheckedMs = ms;
-
-    while (apiLastFiredIndex + 1 < apiWords.length && apiWords[apiLastFiredIndex + 1].startMs <= ms) {
-      apiLastFiredIndex++;
-      const w = apiWords[apiLastFiredIndex];
-      const text = w.text.replace(/[^A-Za-z]/g, '');
-      if (!text) continue;
-      lastWord = text.toUpperCase();
-      sendWord(text);
-    }
-
-    if (apiLastFiredIndex < 0) return;
-    const current = apiWords[apiLastFiredIndex];
-    if (ms <= current.endMs + 250) {
-      const text = current.text.replace(/[^A-Za-z]/g, '');
-      if (text) sendWord(text);
     }
   }
 
@@ -338,15 +304,30 @@
     connect();
     startDomWatch();
 
-    Spicetify.Player.addEventListener('songchange', loadLyricsForCurrentTrack);
-    Spicetify.Player.addEventListener('onprogress', (e) => resyncPosition(e?.data));
-    Spicetify.Player.addEventListener('onplaypause', () => resyncPosition());
+    try {
+      Spicetify.Player.addEventListener('songchange', loadLyricsForCurrentTrack);
+    } catch (e) {
+      log('songchange listener failed:', e.message);
+    }
+    try {
+      Spicetify.Player.addEventListener('onprogress', () => sendPosition());
+    } catch (e) {
+      log('onprogress listener failed:', e.message);
+    }
+    try {
+      Spicetify.Player.addEventListener('onplaypause', () => sendPosition());
+    } catch (e) {
+      log('onplaypause listener failed:', e.message);
+    }
 
     loadLyricsForCurrentTrack();
-    resyncPosition();
+    sendPosition();
 
-    setInterval(() => resyncPosition(), 250);
-    apiCheckTimer = setInterval(checkApiProgress, 20);
+    const workerCode = 'setInterval(() => postMessage("tick"), 150);';
+    const blob = new Blob([workerCode], { type: 'application/javascript' });
+    const workerUrl = URL.createObjectURL(blob);
+    positionTicker = new Worker(workerUrl);
+    positionTicker.onmessage = () => sendPosition();
   }
 
   const waitForSpicetify = setInterval(() => {
