@@ -64,6 +64,18 @@
     send({ type: 'position', ms, playing });
   }
 
+  function sendTrackInfo() {
+    try {
+      const item = Spicetify.Player?.data?.item;
+      const meta = item?.metadata || {};
+      const title = meta.title || item?.name || '';
+      const artist = meta.artist_name || meta.album_artist_name || (Array.isArray(item?.artists) ? item.artists.map((a) => a.name).join(', ') : '');
+      if (title) send({ type: 'track', title, artist });
+    } catch (e) {
+      log('sendTrackInfo error:', e.message);
+    }
+  }
+
   function gradientPosition(el) {
     const raw = el.style.getPropertyValue('--gradient-position');
     if (!raw) return null;
@@ -281,6 +293,7 @@
   async function loadLyricsForCurrentTrack() {
     apiActive = false;
     lastWord = null;
+    sendTrackInfo();
 
     const uri = Spicetify.Player?.data?.item?.uri;
     if (!uri) return;
