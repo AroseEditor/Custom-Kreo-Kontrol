@@ -1,0 +1,151 @@
+{
+  "file": "index.html",
+  "type": "web",
+  "title": "Kreo Lyrics Wallpaper",
+  "description": "Live word-by-word Spotify lyrics, fed by the same Spicetify extension that drives the Custom Kreo Kontrol keyboard lighting.",
+  "general": {
+    "properties": {
+      "displayMode": {
+        "text": "Display mode",
+        "type": "combo",
+        "value": "word",
+        "options": [
+          { "label": "Word by word", "value": "word" },
+          { "label": "Full line", "value": "line" }
+        ]
+      },
+      "lineBreakGapMs": {
+        "text": "New line gap (ms, Full line mode)",
+        "type": "slider",
+        "value": 1200,
+        "min": 300,
+        "max": 3000,
+        "step": 100
+      },
+      "fontFamily": {
+        "text": "Font family",
+        "type": "text",
+        "value": "Oswald"
+      },
+      "fontWeight": {
+        "text": "Font weight",
+        "type": "slider",
+        "value": 700,
+        "min": 300,
+        "max": 900,
+        "step": 100
+      },
+      "fontSize": {
+        "text": "Font size (vw)",
+        "type": "slider",
+        "value": 16,
+        "min": 2,
+        "max": 28,
+        "step": 0.5
+      },
+      "textUppercase": {
+        "text": "Uppercase text",
+        "type": "bool",
+        "value": true
+      },
+      "textColor": {
+        "text": "Text color",
+        "type": "color",
+        "value": "1 1 1"
+      },
+      "textX": {
+        "text": "Horizontal position (%)",
+        "type": "slider",
+        "value": 50,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      },
+      "textY": {
+        "text": "Vertical position (%)",
+        "type": "slider",
+        "value": 50,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      },
+      "maxWidth": {
+        "text": "Max text width (%)",
+        "type": "slider",
+        "value": 85,
+        "min": 20,
+        "max": 100,
+        "step": 1
+      },
+      "rhymeHighlight": {
+        "text": "Flash rhyming words",
+        "type": "bool",
+        "value": true
+      },
+      "rhymeColor": {
+        "text": "Rhyme flash color",
+        "type": "color",
+        "value": "1 0.15 0.15"
+      },
+      "rhymeFadeMs": {
+        "text": "Rhyme flash fade (ms)",
+        "type": "slider",
+        "value": 350,
+        "min": 100,
+        "max": 1200,
+        "step": 50
+      },
+      "syncOffsetMs": {
+        "text": "Sync offset (ms) - raise if lyrics feel late, lower if too early",
+        "type": "slider",
+        "value": 0,
+        "min": -500,
+        "max": 500,
+        "step": 10
+      },
+      "showSongInfo": {
+        "text": "Show song name & artist",
+        "type": "bool",
+        "value": false
+      },
+      "songInfoSize": {
+        "text": "Song info size (vw)",
+        "type": "slider",
+        "value": 1.6,
+        "min": 0.8,
+        "max": 5,
+        "step": 0.1
+      },
+      "bgMode": {
+        "text": "Background",
+        "type": "combo",
+        "value": "color",
+        "options": [
+          { "label": "Solid color", "value": "color" },
+          { "label": "Image", "value": "image" }
+        ]
+      },
+      "bgColor": {
+        "text": "Background color",
+        "type": "color",
+        "value": "0 0 0"
+      },
+      "bgImage": {
+        "text": "Background image",
+        "type": "file",
+        "value": "",
+        "fileType": "image"
+      },
+      "bgFit": {
+        "text": "Image fit",
+        "type": "combo",
+        "value": "cover",
+        "options": [
+          { "label": "Cover", "value": "cover" },
+          { "label": "Contain", "value": "contain" },
+          { "label": "Stretch", "value": "stretch" }
+        ]
+      }
+    }
+  }
+}

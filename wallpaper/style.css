@@ -1,0 +1,89 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+#bg {
+  position: fixed;
+  inset: 0;
+  background-color: var(--bg-color, #000);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  z-index: 0;
+}
+
+#stage {
+  position: fixed;
+  left: var(--text-x, 50%);
+  top: var(--text-y, 50%);
+  transform: translate(-50%, -50%);
+  width: var(--max-width, 85%);
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  text-align: center;
+  overflow: visible;
+}
+
+#word {
+  display: inline-block;
+  font-family: var(--font-family, 'Oswald', sans-serif);
+  font-weight: var(--font-weight, 700);
+  font-size: var(--font-size, 9vw);
+  color: var(--text-color, #fff);
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  transform-origin: center center;
+  user-select: none;
+}
+
+#word span {
+  display: inline-block;
+  color: inherit;
+}
+
+.rhyme-flash {
+  animation: rhymeFlash var(--rhyme-fade-ms, 350ms) ease-out forwards;
+}
+
+@keyframes rhymeFlash {
+  0% {
+    color: var(--rhyme-color, #ff2828);
+    text-shadow: 0 0 min(3vw, 30px) var(--rhyme-color, #ff2828);
+  }
+  100% {
+    color: var(--text-color, #fff);
+    text-shadow: none;
+  }
+}
+
+#songinfo {
+  position: fixed;
+  left: 50%;
+  bottom: 4%;
+  transform: translateX(-50%);
+  z-index: 2;
+  font-family: var(--font-family, 'Oswald', sans-serif);
+  font-weight: 500;
+  font-size: var(--songinfo-size, 1.6vw);
+  color: var(--text-color, #fff);
+  opacity: 0.65;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  user-select: none;
+  display: none;
+}
+
+#songinfo.visible {
+  display: block;
+}

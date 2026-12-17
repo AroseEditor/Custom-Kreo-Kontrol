@@ -39,7 +39,15 @@ Reverse-engineered the USB HID protocol from scratch (no code copied from the or
 - Easiest: when building the installer, answer **Yes** to the "automatically install Spicetify + Spicy Lyrics + the keyboard lyrics extension" prompt (off by default). It checks Spotify is installed, installs Spicetify + its Marketplace, installs Spicy Lyrics, registers this extension, and restarts Spotify.
 - Manual: copy `spicetifyplugin/extension.js` into Spicetify's `Extensions` folder, then `spicetify config extensions extension.js` and `spicetify apply`.
 
+## Wallpaper (Wallpaper Engine)
 
+`wallpaper/` is a Wallpaper Engine "Web" wallpaper: a plain black (by default) background with the current lyric shown big, word-by-word, in the middle. It's fed by the exact same `ws://127.0.0.1:38219` bridge the keyboard uses — no second Spicetify extension, no duplicated fetch/decode logic. The lyrics bridge in the app (`src/lyrics-bridge.js`) now broadcasts every word it fires (and the current track's title/artist) to *every* connected client, so the keyboard and the wallpaper are just two listeners on the same stream.
+
+Fully customizable from Wallpaper Engine's own properties panel: display mode (word-by-word or full line), font family/weight/size, text color and position, max width, background (solid color or image + fit), and an optional "song name — artist" line at the bottom. It also auto-detects rhyming words (matches the last few letters of recent words) and flashes them red-over-white for a beat before settling to the normal color — fully configurable (on/off, color, fade duration).
+
+**Setup:**
+- Easiest: when building the installer, answer **Yes** to the "install the live lyrics wallpaper into Wallpaper Engine" prompt (off by default, only offered if Wallpaper Engine is found via Steam). It copies the wallpaper into Wallpaper Engine's `projects/myprojects` folder; it then shows up under "My Wallpapers" in Wallpaper Engine.
+- Manual: copy the `wallpaper/` folder into `<Wallpaper Engine install>/projects/myprojects/`.
 
 ## Structure
 
@@ -47,10 +55,11 @@ Reverse-engineered the USB HID protocol from scratch (no code copied from the or
 app/              the Electron app (this is what you run)
   main.js           Electron main process, settings, IPC
   src/              device I/O, light engine, audio engine, keymap/remap, lyrics bridge server
-  native/           WASAPI loopback capture (custom N-API addon)
+  native/           WASAPI loopback capture (custom N-API addon), key-state polling (GetAsyncKeyState)
   renderer/         UI
-  build/            NSIS installer customization + bundled Spicetify setup script
+  build/            NSIS installer customization + bundled Spicetify/wallpaper setup scripts
 spicetifyplugin/  the Spicetify extension (source of truth; app/build/ keeps a synced copy for the installer)
+wallpaper/        the Wallpaper Engine lyrics wallpaper (source of truth; app/build/wallpaper keeps a synced copy for the installer)
 recon/            protocol reverse-engineering notes, scripts, captured traffic
 ```
 
@@ -63,7 +72,7 @@ exe.bat     build a proper installer → app/dist/Custom Kreo Kontrol Setup.exe
 
 Audio Reactive needs the real output device you're listening through selected in its "Listen to" dropdown (defaults to your system default device).
 
-If you edit `spicetifyplugin/extension.js`, copy it to `app/build/kreoLyricsBridge.js` too before building the installer (they're not symlinked).
+If you edit `spicetifyplugin/extension.js`, copy it to `app/build/kreoLyricsBridge.js` too before building the installer (they're not symlinked). Same for `wallpaper/` → `app/build/wallpaper/`.
 
 ## Want a feature or preset?
 
@@ -91,6 +100,6 @@ This section is the actual architecture, in code terms, for anyone extending it.
 
 **Macros.** Recorded by listening to real `keydown`/`keyup` events in the renderer while its window has focus (not a global hook), storing `{type, vk, t}` tuples with real relative timing, kept per-profile in settings.
 
-**Lyrics bridge.** `src/lyrics-bridge.js` is a `ws` `WebSocketServer` bound to `127.0.0.1` only, started alongside the app. The Spicetify extension (a separate, independently-running JS context inside Spotify's own Chromium renderer) is the only client; it never talks to the keyboard directly, only pushes `{type:'word', text}` over that socket, which `main.js` forwards into `lightEngine.pushLyricWord()`. That feeds a dedicated `lyricsWord` effect whose tick closure holds a small list of `{ledIndex, appearAt}` per letter and fades previous letters out — same `tickFn` contract as every other effect, nothing special-cased in the engine loop itself.
+**Lyrics bridge.** `src/lyrics-bridge.js` is a `ws` `WebSocketServer` bound to `127.0.0.1` only, started alongside the app. The Spicetify extension sends the full word-timing array once per song (`{type:'lyrics', words}`) plus a lightweight position ping (`{type:'position', ms, playing}`, driven by a Web Worker on the extension side so it keeps firing even when Spotify is minimized or not in focus — regular page timers get throttled by Chromium in that state, a dedicated Worker doesn't). The actual word-by-word timing is computed entirely on the Electron side, on its own `setInterval`, so it's never at the mercy of Spotify's renderer being backgrounded. Every word it fires goes two places: into `lightEngine.pushLyricWord()` for the keyboard, and broadcast as `{type:'lyricWord', text}` to every other connected client — which is how the Wallpaper Engine wallpaper gets fed without any extra extension or duplicated fetch logic. `lyricsWord` itself is a tick closure that holds a small list of `{ledIndex, appearAt}` per letter and fades previous letters out — same `tickFn` contract as every other effect, nothing special-cased in the engine loop itself.
 
 **The installer.** `electron-builder`'s NSIS target, customized via `app/build/installer.nsh` (an `!macro customInstall` hook — electron-builder's documented extension point, not a patched template) which shows a plain `MessageBox MB_YESNO`, checks for `%APPDATA%\Spotify\Spotify.exe` before doing anything, and on yes runs a bundled PowerShell script (`app/build/setup-spicetify.ps1`) that chains Spicetify's own official install script, the Marketplace installer, a direct download of Spicy Lyrics' built `.mjs`, and `spicetify config/apply` — all through the same CLI a human would type by hand, just scripted.
